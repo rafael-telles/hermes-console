@@ -44,8 +44,8 @@ import 'support/test_api_client.dart';
 /// etiqueta en mayúsculas + cuenta, UNA tarjeta redondeada por sección con las
 /// filas separadas por líneas finas, punto "en vivo" pulsante para la
 /// conversación que está corriendo, punto de atención para la que te necesita,
-/// deslizar para "Fijar arriba" y el borrador como texto descriptivo hilado en
-/// la vista previa (no una píldora de color).
+/// deslizar a la derecha para archivar y el borrador como texto descriptivo
+/// hilado en la vista previa (no una píldora de color).
 const _connectionId = 'conn-redesign';
 
 Map<String, dynamic> _row(
@@ -243,6 +243,14 @@ Future<void> _pumpUntil(
   expect(finder, findsWidgets);
 }
 
+/// Fixed-frame pump: enough for the row animation, the write and the amber
+/// notice to land, without a settle that could wait on the notice's timer.
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 16; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
 void main() {
   useRecentsHomeBoard();
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -288,6 +296,10 @@ void main() {
   });
 
   /// Monta la pantalla con `rows` como biblioteca autoritativa del Dashboard.
+  ///
+  /// `sidebarWrite` decide la respuesta del escritor de sesión: por defecto
+  /// 404 (servidor sin la ruta), y los tests de un rechazo del servidor pasan
+  /// su propio `http.Response` (p. ej. 403 `permission_denied`).
   Future<ConnectionManager> pump(
     WidgetTester tester,
     List<Map<String, dynamic>> rows, {
@@ -295,6 +307,7 @@ void main() {
     DateTime Function()? clock,
     Future<void>? sessionsGate,
     Future<void> Function()? readGate,
+    http.Response? sidebarWrite,
   }) async {
     final prefs = await SharedPreferences.getInstance();
     final manager = await ConnectionManager.create(prefs);
@@ -307,6 +320,22 @@ void main() {
           if (sessionsGate != null) await sessionsGate;
           if (readGate != null) await readGate();
           return _page(rows);
+        }
+        if (sidebarWrite != null &&
+            request.method == 'GET' &&
+            request.url.path.endsWith('/mutation-snapshot')) {
+          return http.Response(
+            jsonEncode({
+              'session_id': '',
+              'exists': true,
+              'runtime_revision': 0,
+              'runtime_generation': 0,
+            }),
+            200,
+          );
+        }
+        if (request.method == 'PATCH' && sidebarWrite != null) {
+          return sidebarWrite;
         }
         return http.Response('{}', 404);
       }),
@@ -858,8 +887,11 @@ void main() {
     final strings = Strings.of(tester.element(find.byType(SessionListScreen)));
     expect(find.text(strings.sesPinned.toUpperCase()), findsNothing);
 
-    // Deslizar hacia la derecha fija la conversación (acción del mockup).
-    await tester.drag(find.text('Migrar tests de pagos'), const Offset(400, 0));
+    // Fijar vive en el menú de acciones (long-press): el gesto de la fila
+    // quedó para archivar.
+    await tester.longPress(find.text('Migrar tests de pagos'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(strings.slMenuPin));
     await tester.pumpAndSettle();
 
     expect(find.text(strings.sesPinned.toUpperCase()), findsOneWidget);
@@ -899,18 +931,16 @@ void main() {
       }
       expect(SessionListScreen.debugFilterPasses, passes);
 
-      await tester.drag(
-        find.text('Migrar tests de pagos'),
-        const Offset(400, 0),
-      );
+      await tester.longPress(find.text('Migrar tests de pagos'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(strings.slMenuPin));
       await tester.pumpAndSettle();
       expect(find.text(strings.sesPinned.toUpperCase()), findsOneWidget);
       expect(SessionListScreen.debugFilterPasses, greaterThan(passes));
 
-      await tester.drag(
-        find.text('Migrar tests de pagos'),
-        const Offset(400, 0),
-      );
+      await tester.longPress(find.text('Migrar tests de pagos'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(strings.slMenuUnpin));
       await tester.pumpAndSettle();
       expect(find.text(strings.sesPinned.toUpperCase()), findsNothing);
     },
@@ -1019,6 +1049,119 @@ void main() {
     expect(find.text(strings.slMenuArchive), findsOneWidget);
     expect(find.text(strings.slMenuRename), findsOneWidget);
   });
+
+  testWidgets('deslizar a la derecha archiva la conversación, no la borra', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await pump(tester, [
+      _row('chat-1', title: 'Deploy a staging', lastActive: nowSeconds()),
+      _row('chat-2', title: 'Informe de costes', lastActive: nowSeconds() - 60),
+    ]);
+    await _pumpUntil(tester, find.text('Deploy a staging'));
+    final strings = Strings.of(tester.element(find.byType(SessionListScreen)));
+
+    // La fila arrastrada a la derecha ofrece «Archivar», no «Gestionar».
+    // El primer tramo es el slop que el reconocedor consume al aceptar.
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('Deploy a staging')),
+    );
+    await gesture.moveBy(const Offset(24, 0));
+    await gesture.moveBy(const Offset(140, 0));
+    await tester.pump();
+    expect(find.text(strings.slMenuArchive), findsWidgets);
+    expect(find.text(strings.slSwipeManage), findsNothing);
+
+    await gesture.moveBy(const Offset(300, 0));
+    await gesture.up();
+    await _settle(tester);
+
+    // Sale de la lista activa y sigue existiendo: archivada, no borrada.
+    expect(find.text('Deploy a staging'), findsNothing);
+    expect(find.text('Informe de costes'), findsOneWidget);
+    final prefs = await SharedPreferences.getInstance();
+    final archive = await SessionArchive.load(prefs, _connectionId);
+    await archive.remoteStateSettled;
+    expect(archive.isArchived('chat-1'), isTrue);
+
+    // Sigue en Archive, y el mismo gesto la devuelve a la lista. El aviso de
+    // «solo en este móvil» flota sobre la cabecera, donde vive el botón: se
+    // activa por su acción de accesibilidad, como el resto de la cabecera.
+    final semantics = tester.ensureSemantics();
+    final archiveToggle = find.byKey(const ValueKey('session-filter-archived'));
+    final node = tester.getSemantics(archiveToggle);
+    node.owner!.performAction(node.id, SemanticsAction.tap);
+    await tester.pump();
+    semantics.dispose();
+    await _settle(tester);
+    expect(find.text('Deploy a staging'), findsOneWidget);
+
+    final restore = await tester.startGesture(
+      tester.getCenter(find.text('Deploy a staging')),
+    );
+    await restore.moveBy(const Offset(24, 0));
+    await restore.moveBy(const Offset(140, 0));
+    await tester.pump();
+    expect(find.text(strings.slMenuUnarchive), findsWidgets);
+    await restore.moveBy(const Offset(300, 0));
+    await restore.up();
+    await _settle(tester);
+
+    expect(find.text('Deploy a staging'), findsNothing);
+    expect(archive.isArchived('chat-1'), isFalse);
+  });
+
+  testWidgets(
+    'un rechazo del servidor por propiedad archiva solo en el móvil, sin '
+    'acusar un fallo de sincronización',
+    (tester) async {
+      tester.view.physicalSize = const Size(1170, 2532);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      // La conversación pertenece a otro login: el store responde 403
+      // permission_denied a toda escritura de esta cuenta y nunca la aceptará.
+      await pump(tester, [
+        _row(
+          'chat-1',
+          title: 'Descubrir la contraseña del panel',
+          lastActive: nowSeconds() - 86400,
+        ),
+        _row('chat-2', title: 'Informe de costes', lastActive: nowSeconds()),
+      ], sidebarWrite: http.Response('{"detail":"permission_denied"}', 403));
+      await _pumpUntil(tester, find.text('Descubrir la contraseña del panel'));
+      final strings = Strings.of(
+        tester.element(find.byType(SessionListScreen)),
+      );
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('Descubrir la contraseña del panel')),
+      );
+      await gesture.moveBy(const Offset(24, 0));
+      await gesture.moveBy(const Offset(140, 0));
+      await tester.pump();
+      expect(find.text(strings.slMenuArchive), findsWidgets);
+      await gesture.moveBy(const Offset(300, 0));
+      await gesture.up();
+      await _settle(tester);
+
+      // Sale de la lista de este dispositivo y el aviso dice la verdad: la
+      // preferencia queda aquí, porque el servidor no puede sincronizarla.
+      expect(find.text('Descubrir la contraseña del panel'), findsNothing);
+      expect(find.text(strings.slArchivedLocalOnly), findsOneWidget);
+      expect(find.text(strings.slArchiveSyncFailed), findsNothing);
+
+      final prefs = await SharedPreferences.getInstance();
+      final archive = await SessionArchive.load(prefs, _connectionId);
+      await archive.remoteStateSettled;
+      expect(archive.isArchived('chat-1'), isTrue);
+    },
+  );
 
   testWidgets('la lista reserva hueco inferior para el dock flotante', (
     tester,
