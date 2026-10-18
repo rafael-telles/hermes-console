@@ -24,25 +24,30 @@ import 'package:hermes_android/core/design/hicons.dart';
 // Memory and Skills live elsewhere (status pill, ≡ menu), and how the
 // screen is shared in «Vistas»: none of them come back here.
 
-ChatControlLabels _labels({String? panelOpen}) => ChatControlLabels(
-  title: 'This conversation',
-  refresh: 'Refresh',
-  details: 'Details',
-  cron: 'Schedule',
-  delete: 'Delete conversation',
-  readOnly: 'Read only',
-  recovery: 'Recovery',
-  extensions: 'Extensions',
-  content: 'Artifacts',
-  prompts: 'Prompts',
-  showPinnedPrompt: 'Show pinned prompt',
-  branch: 'Branch chat',
-  findInChat: 'Search this chat',
-  newChat: 'New chat',
-  desktop: 'See the bot\'s desktop',
-  panels: 'Panels',
-  panelOpen: panelOpen ?? StringsEn().chaControlPanelOpen,
-);
+ChatControlLabels _labels({String? panelOpen, bool session = false}) =>
+    ChatControlLabels(
+      title: 'This conversation',
+      refresh: 'Refresh',
+      details: 'Details',
+      cron: 'Schedule',
+      delete: 'Delete conversation',
+      readOnly: 'Read only',
+      recovery: 'Recovery',
+      extensions: 'Extensions',
+      content: 'Artifacts',
+      prompts: 'Prompts',
+      showPinnedPrompt: 'Show pinned prompt',
+      branch: 'Branch chat',
+      findInChat: 'Search this chat',
+      newChat: 'New chat',
+      desktop: 'See the bot\'s desktop',
+      panels: 'Panels',
+      panelOpen: panelOpen ?? StringsEn().chaControlPanelOpen,
+      // The caller resolves the state: the sheet only paints the row.
+      rename: session ? 'Change title' : null,
+      archive: session ? 'Archive' : null,
+      pin: session ? 'Pin to top' : null,
+    );
 
 /// The actions in the mock's order, with every optional one.
 const _actionOrder = <String>[
@@ -81,6 +86,7 @@ Widget _app({
   ChatWorkspaceKind? open,
   String title = 'Synthetic conversation',
   String? panelOpen,
+  bool session = false,
 }) {
   VoidCallback hit(String id) => () {
     final counts = calls;
@@ -96,7 +102,7 @@ Widget _app({
     ),
     home: Scaffold(
       body: ChatControlSheet(
-        labels: _labels(panelOpen: panelOpen),
+        labels: _labels(panelOpen: panelOpen, session: session),
         conversationTitle: title,
         readOnly: readOnly,
         showDetails: showDetails,
@@ -134,6 +140,10 @@ Widget _app({
         onRecovery: recovery ? hit('recovery') : null,
         onExtensions: extensions ? hit('extensions') : null,
         onDelete: showDelete ? hit('delete') : null,
+        // The three organise rows only when the caller can write.
+        onRename: session ? hit('rename') : null,
+        onToggleArchive: session ? hit('archive') : null,
+        onTogglePin: session ? hit('pin') : null,
       ),
     ),
   );
@@ -749,4 +759,100 @@ void main() {
       expect(find.text('PANELS'), findsOneWidget);
     });
   }
+
+  // Organising the open conversation from the sheet: rename, archive and pin
+  // are the Conversations row menu, reachable without leaving the chat.
+  group('organise the conversation', () {
+    testWidgets('the three rows come first, before every other action', (
+      tester,
+    ) async {
+      _tallPhone(tester);
+      await tester.pumpWidget(_app(session: true));
+      expect(find.text('Change title'), findsOneWidget);
+      expect(find.text('Archive'), findsOneWidget);
+      expect(find.text('Pin to top'), findsOneWidget);
+      // First in the list: above the actions that were already there, and
+      // below the panels.
+      final panels = tester.getRect(_panel('browser'));
+      var previous = panels.bottom;
+      for (final id in ['rename', 'archive', 'pin', ..._actionOrder]) {
+        final rect = tester.getRect(_row(id));
+        expect(rect.top, greaterThanOrEqualTo(previous - 0.5), reason: id);
+        previous = rect.bottom;
+      }
+    });
+
+    testWidgets('each row runs its own action', (tester) async {
+      final calls = <String, int>{};
+      _tallPhone(tester);
+      await tester.pumpWidget(_app(calls: calls, session: true));
+      for (final id in ['rename', 'archive', 'pin']) {
+        await tester.tap(_row(id));
+        await tester.pump();
+      }
+      expect(calls, {'rename': 1, 'archive': 1, 'pin': 1});
+    });
+
+    testWidgets('without the callbacks the rows are not drawn', (tester) async {
+      _tallPhone(tester);
+      await tester.pumpWidget(_app());
+      expect(_row('rename'), findsNothing);
+      expect(_row('archive'), findsNothing);
+      expect(_row('pin'), findsNothing);
+      expect(find.text('Change title'), findsNothing);
+    });
+
+    testWidgets('a read-only conversation lists them disabled', (tester) async {
+      final calls = <String, int>{};
+      _tallPhone(tester);
+      await tester.pumpWidget(_app(calls: calls, session: true, readOnly: true));
+      // Listed (the state says why they cannot be used), but the tap lands
+      // nowhere.
+      expect(find.text('Change title'), findsOneWidget);
+      expect(find.text('Archive'), findsOneWidget);
+      expect(find.text('Pin to top'), findsOneWidget);
+      for (final id in ['rename', 'archive', 'pin']) {
+        await tester.tap(_row(id), warnIfMissed: false);
+        await tester.pump();
+      }
+      expect(calls, isEmpty);
+    });
+
+    testWidgets('the caller decides the archive and pin wording', (
+      tester,
+    ) async {
+      _tallPhone(tester);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.hermesRedDark,
+          home: Scaffold(
+            body: ChatControlSheet(
+              labels: ChatControlLabels(
+                title: 'This conversation',
+                refresh: 'Refresh',
+                details: 'Details',
+                cron: 'Schedule',
+                delete: 'Delete conversation',
+                readOnly: 'Read only',
+                content: 'Artifacts',
+                rename: 'Change title',
+                archive: 'Unarchive',
+                pin: 'Unpin',
+              ),
+              conversationTitle: 'Synthetic conversation',
+              onRefresh: () {},
+              onContent: () {},
+              onRename: () {},
+              onToggleArchive: () {},
+              onTogglePin: () {},
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Unarchive'), findsOneWidget);
+      expect(find.text('Unpin'), findsOneWidget);
+      expect(find.text('Archive'), findsNothing);
+      expect(find.text('Pin to top'), findsNothing);
+    });
+  });
 }

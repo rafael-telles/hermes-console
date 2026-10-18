@@ -59,6 +59,14 @@ class ChatControlLabels {
   /// inline: its settings left the voice controls).
   final String? voiceSettings;
 
+  /// Renombrar, archivar/desarchivar y fijar/desfijar la conversación abierta:
+  /// las mismas acciones que el menú de la fila en Conversaciones. El llamador
+  /// ya resuelve el rótulo del estado (Archivar vs Desarchivar, Fijar vs
+  /// Desfijar); la hoja no las decide.
+  final String? rename;
+  final String? archive;
+  final String? pin;
+
   const ChatControlLabels({
     required this.title,
     required this.refresh,
@@ -84,6 +92,9 @@ class ChatControlLabels {
     this.subagents,
     this.showHiddenSubagents,
     this.voiceSettings,
+    this.rename,
+    this.archive,
+    this.pin,
   });
 }
 
@@ -159,6 +170,13 @@ class ChatControlSheet extends StatelessWidget {
   final VoidCallback? onDesktop;
   final VoidCallback onRefresh;
   final VoidCallback onContent;
+
+  /// Rename, archive/unarchive and pin/unpin the open conversation from this
+  /// sheet: the row menu of Conversaciones, reachable without leaving the chat.
+  /// Null hides the row (no store loaded yet); [readOnly] disables it.
+  final VoidCallback? onRename;
+  final VoidCallback? onToggleArchive;
+  final VoidCallback? onTogglePin;
   final VoidCallback? onPrompts;
   final VoidCallback? onUsage;
   final VoidCallback? onPermissions;
@@ -187,6 +205,9 @@ class ChatControlSheet extends StatelessWidget {
     required this.conversationTitle,
     required this.onRefresh,
     required this.onContent,
+    this.onRename,
+    this.onToggleArchive,
+    this.onTogglePin,
     this.workspace = const [],
     this.onFindInChat,
     this.onNewChat,
@@ -213,6 +234,29 @@ class ChatControlSheet extends StatelessWidget {
   /// The conversation's actions, in the mock's order; the conditional
   /// ones only when they exist.
   List<_RowData> get _actions => [
+    // Organising the open conversation, first: rename, archive and pin are
+    // what the row menu of Conversaciones offers, without leaving the chat.
+    if (labels.rename != null && onRename != null)
+      _RowData(
+        id: 'rename',
+        icon: HIcons.edit_outlined,
+        label: labels.rename!,
+        onTap: readOnly ? null : onRename,
+      ),
+    if (labels.archive != null && onToggleArchive != null)
+      _RowData(
+        id: 'archive',
+        icon: HIcons.archive_outlined,
+        label: labels.archive!,
+        onTap: readOnly ? null : onToggleArchive,
+      ),
+    if (labels.pin != null && onTogglePin != null)
+      _RowData(
+        id: 'pin',
+        icon: HIcons.push_pin_outlined,
+        label: labels.pin!,
+        onTap: readOnly ? null : onTogglePin,
+      ),
     // First while the voice is on: the one voice setting a conversation
     // reaches from the chat.
     if (labels.voiceSettings != null && onVoiceSettings != null)
