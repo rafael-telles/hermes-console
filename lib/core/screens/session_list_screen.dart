@@ -2314,7 +2314,7 @@ class _SessionListScreenState extends State<SessionListScreen>
       }
       return _ArchiveOutcome.server;
     } on DashboardHttpException catch (error) {
-      final unsupported = error.statusCode == 404 || error.statusCode == 405;
+      final unsupported = dashboardRefusesSidebarWrite(error);
       if (unsupported && (archived || !session.archived)) {
         await _setLocalArchived(session, archived);
         if (mounted) setState(settle);
