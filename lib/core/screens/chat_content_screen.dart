@@ -64,9 +64,10 @@ class ChatContentScreen extends StatefulWidget {
   /// Never triggers a request.
   final String? Function(String url)? knownLinkTitle;
 
-  /// Opens an `http`/`https` link inside the app; the in-app browser by
-  /// default (the owner's decision; Desktop opens links outside). Tests inject a
-  /// fake. [launchExternal] stays for anything else.
+  /// Opens an agent preview's `http`/`https` address inside the app; the
+  /// in-app browser by default. A link of the conversation never comes here:
+  /// it opens outside, in the person's own browser ([launchExternal]), like the
+  /// same link tapped in the transcript. Tests inject a fake.
   final void Function(BuildContext context, Uri uri)? openInApp;
 
   const ChatContentScreen({
@@ -291,8 +292,10 @@ class _ChatContentScreenState extends State<ChatContentScreen> {
     final strings = Strings.of(context);
     final notice = AppFeedback.of(context);
     if (item.kind == ChatContentKind.link) {
+      // Un enlace de la conversación se abre fuera, en el navegador de la
+      // persona, igual que el mismo enlace tocado en el transcript: es donde
+      // están sus logins (the owner revirtió el navegador interno de la 1.4.0).
       final uri = Uri.tryParse(item.href);
-      if (uri != null && _openInApp(uri)) return;
       final ok = uri != null && await widget.launchExternal(uri);
       if (!ok && mounted) {
         notice.notify(FeedbackKind.error, strings.sa1215OpenFailed(item.label));

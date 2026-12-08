@@ -7,8 +7,6 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../l10n/app_localizations.dart';
-import '../browser/in_app_browser_policy.dart' show isBrowsableWebUri;
-import '../browser/open_web_link.dart';
 import '../design/hermes_design.dart';
 import '../feedback/feedback_policy.dart';
 import '../navigation/chat_route.dart';
@@ -42,7 +40,6 @@ class ArtifactsScreen extends StatefulWidget {
     required this.connection,
     this.source,
     this.openChat,
-    this.openInApp,
     this.download,
     this.profile,
     super.key,
@@ -60,10 +57,6 @@ class ArtifactsScreen extends StatefulWidget {
 
   /// Opens a conversation; a chat above this view by default.
   final void Function(BuildContext context, Session session)? openChat;
-
-  /// Opens an `http`/`https` link inside the app; the in-app browser by
-  /// default.
-  final void Function(BuildContext context, Uri uri)? openInApp;
 
   /// Brings an image or file of [session] into the media cache; the
   /// Dashboard download for its profile by default.
@@ -207,20 +200,10 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
     final strings = Strings.of(context);
     final notice = AppFeedback.of(context);
     if (item.kind == ChatContentKind.link) {
+      // Fuera, en el navegador de la persona: sus logins y sesiones. El
+      // navegador de la app no las tiene (the owner revirtió la 1.4.0).
       final uri = Uri.tryParse(item.href);
       if (uri == null) return;
-      final inApp = widget.openInApp;
-      if (inApp != null && isBrowsableWebUri(uri)) {
-        inApp(context, uri);
-        return;
-      }
-      if (openWebLinkInApp(
-        context,
-        uri,
-        backLabel: strings.brwBackToArtifacts,
-      )) {
-        return;
-      }
       bool ok;
       try {
         ok = await launchUrl(uri, mode: LaunchMode.externalApplication);

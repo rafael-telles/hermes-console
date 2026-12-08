@@ -1,7 +1,9 @@
-// the owner's decision for 1.4.0 (Desktop opens links outside): an http/https
-// link of a conversation opens inside the app, in the in-app browser, and
-// its notch comes back to where the link was. Other schemes keep their own
-// handling.
+// The owner reversed the 1.4.0 rule (an http/https link of a conversation
+// opened inside the app): a conversation's link now opens OUTSIDE, in the
+// phone's own browser, which is where the person's sessions and logins live.
+// The in-app browser is still there for what structurally needs it (an SSH
+// terminal's loopback address, the agent's previews). Other schemes keep their
+// own handling.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/browser/in_app_browser_screen.dart';
@@ -10,17 +12,22 @@ import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/core/widgets/chat/chat_markdown_body.dart'
     show openChatMarkdownLink;
 import 'package:hermes_android/l10n/app_localizations.dart';
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import 'support/fake_webview_platform.dart';
 
 void main() {
   late FakeWebViewPlatform web;
+  late UrlLauncherPlatform previousLauncher;
 
   setUp(() {
     web = FakeWebViewPlatform();
     WebViewPlatform.instance = web;
+    previousLauncher = UrlLauncherPlatform.instance;
   });
+
+  tearDown(() => UrlLauncherPlatform.instance = previousLauncher);
 
   Widget app(void Function(BuildContext context) onTap) => MaterialApp(
     theme: AppTheme.hermesRedDark,
@@ -40,10 +47,12 @@ void main() {
     ),
   );
 
-  testWidgets('a message link opens the in-app browser; the notch returns', (
+  testWidgets('a message link opens the phone browser, never the in-app one', (
     tester,
   ) async {
     const url = 'https://example.com/docs/guia';
+    final launcher = FakeUrlLauncher();
+    UrlLauncherPlatform.instance = launcher;
     await tester.pumpWidget(
       app((context) => openChatMarkdownLink(context, url)),
     );
@@ -51,18 +60,10 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
 
-    final browser = tester.widget<InAppBrowserScreen>(
-      find.byType(InAppBrowserScreen),
-    );
-    expect(browser.initialUrl, Uri.parse(url));
-    expect(browser.backLabel, isNull);
-    expect(web.last.loadedRequests, [Uri.parse(url)]);
-
-    await tester.tap(find.byKey(const ValueKey('in-app-browser-notch')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 600));
+    expect(launcher.launches, [(url, PreferredLaunchMode.externalApplication)]);
     expect(find.byType(InAppBrowserScreen), findsNothing);
-    expect(find.byKey(const ValueKey('link')), findsOneWidget);
+    // No WebView was ever created, so nothing got loaded by the app.
+    expect(web.controllers, isEmpty);
   });
 
   testWidgets('mailto, tel and intents never open the browser', (tester) async {

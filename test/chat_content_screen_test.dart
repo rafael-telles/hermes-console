@@ -48,6 +48,27 @@ List<Map<String, dynamic>> _older() => [
   },
 ];
 
+/// One assistant turn that opened a public page with `desktop_preview`: the
+/// agent's own previews are the ones that still open in the app's browser.
+List<Map<String, dynamic>> _preview() => [
+  {
+    'role': 'assistant',
+    'content': '',
+    'timestamp': 1781774400,
+    'tool_calls': [
+      {
+        'id': 'p1',
+        'type': 'function',
+        'function': {
+          'name': 'desktop_preview',
+          'arguments':
+              '{"action":"open","url":"https://example.com/app","label":"App"}',
+        },
+      },
+    ],
+  },
+];
+
 /// One assistant message delivering [paths] with `MEDIA:` lines.
 List<Map<String, dynamic>> _delivered(List<String> paths) => [
   {
@@ -229,19 +250,21 @@ void main() {
     expect(find.text('Sin resultados'), findsOneWidget);
   });
 
-  testWidgets('un enlace se abre en el navegador de la app; archivos e '
-      'imágenes en sus visores', (tester) async {
+  testWidgets('un enlace se abre fuera, en el navegador del teléfono; archivos '
+      'e imágenes en sus visores', (tester) async {
     _phone(tester);
     final harness = _Harness(transcript: _recent());
     await tester.pumpWidget(harness.app());
     await tester.pumpAndSettle();
 
-    // the owner's decision: http/https inside the app, never handed outside.
+    // The owner reversed the 1.4.0 rule: a link of the conversation goes to
+    // the phone's own browser, where his logins are.
     await tester.tap(_row('guia'));
     await tester.pumpAndSettle();
-    expect(harness.inApp, [Uri.parse('https://example.com/docs/guia')]);
-    expect(harness.launched, isEmpty);
+    expect(harness.launched, [Uri.parse('https://example.com/docs/guia')]);
+    expect(harness.inApp, isEmpty);
     expect(harness.opened, isEmpty);
+    expect(find.byType(InAppBrowserScreen), findsNothing);
 
     await tester.tap(_row('grafico.png'));
     await tester.pumpAndSettle();
@@ -251,26 +274,26 @@ void main() {
       '/srv/out/grafico.png',
       '/srv/out/informe.pdf',
     ]);
-    expect(harness.inApp, hasLength(1));
-    expect(harness.launched, isEmpty);
+    expect(harness.inApp, isEmpty);
+    expect(harness.launched, hasLength(1));
   });
 
-  testWidgets('el navegador de la app se abre de verdad y su notch vuelve a '
-      'Artefactos', (tester) async {
+  testWidgets('el navegador de la app sigue abriéndose para una vista previa '
+      'del agente, y su notch vuelve a Artefactos', (tester) async {
     _phone(tester);
     WebViewPlatform.instance = FakeWebViewPlatform();
     final semantics = tester.ensureSemantics();
-    final harness = _Harness(transcript: _recent())..injectInApp = false;
+    final harness = _Harness(transcript: _preview())..injectInApp = false;
     await tester.pumpWidget(harness.app());
     await tester.pumpAndSettle();
 
-    await tester.tap(_row('guia'));
+    await tester.tap(find.byKey(const ValueKey('sa1215-preview-App')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     final browser = tester.widget<InAppBrowserScreen>(
       find.byType(InAppBrowserScreen),
     );
-    expect(browser.initialUrl, Uri.parse('https://example.com/docs/guia'));
+    expect(browser.initialUrl, Uri.parse('https://example.com/app'));
     expect(find.bySemanticsLabel('Volver a Artefactos'), findsOneWidget);
     expect(harness.launched, isEmpty);
 
@@ -674,7 +697,9 @@ void main() {
       await tester.pumpAndSettle();
     }
     expect(harness.opened.single.value, '/srv/out/informe.pdf');
-    expect(harness.inApp, [Uri.parse('https://example.com/docs/guia')]);
+    // The link leaves the app: the phone's browser, where the person's logins
+    // are (the owner reversed the 1.4.0 in-app browser).
+    expect(harness.launched, [Uri.parse('https://example.com/docs/guia')]);
     expect(
       find.bySemanticsLabel(RegExp(r'^Imagen: grafico\.png, en /srv/out')),
       findsOneWidget,

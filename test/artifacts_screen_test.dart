@@ -1,12 +1,13 @@
 // «Artefactos» across conversations (Desktop's /artifacts): incremental
 // reading with progress, partial failures, cancel on leave, the «Chat»
-// button of each item, links in the in-app browser, the drawer entry.
+// button of each item, links in the phone's own browser, the drawer entry.
 import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hermes_android/core/browser/in_app_browser_screen.dart';
 import 'package:hermes_android/core/screens/artifacts_screen.dart';
 import 'package:hermes_android/core/services/app_error_log.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
@@ -15,8 +16,10 @@ import 'package:hermes_android/core/theme/app_theme.dart';
 import 'package:hermes_android/core/widgets/hermes_drawer.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
 import 'support/fake_global_artifacts_source.dart';
+import 'support/fake_webview_platform.dart';
 import 'support/malformed_artifact_rows.dart';
 
 final _connection = SavedConnection(
@@ -32,7 +35,6 @@ class _Harness {
 
   final FakeGlobalArtifactsSource source;
   final chats = <String>[];
-  final inApp = <Uri>[];
   ThemeData theme = AppTheme.hermesRedDark;
   double textScale = 1;
 
@@ -40,7 +42,6 @@ class _Harness {
     connection: _connection,
     source: source,
     openChat: (_, session) => chats.add(session.id),
-    openInApp: (_, uri) => inApp.add(uri),
     download: (session, reference) async =>
         throw const FileSystemException('offline'),
   );
@@ -353,6 +354,10 @@ void main() {
       'app', (tester) async {
     _phone(tester);
     final semantics = tester.ensureSemantics();
+    final launcher = FakeUrlLauncher();
+    final previousLauncher = UrlLauncherPlatform.instance;
+    addTearDown(() => UrlLauncherPlatform.instance = previousLauncher);
+    UrlLauncherPlatform.instance = launcher;
     final source = FakeGlobalArtifactsSource(
       [fakeArtifactSession('a', at: 2000), fakeArtifactSession('b', at: 1000)],
       {
@@ -393,7 +398,16 @@ void main() {
     await tester.scrollUntilVisible(link, 300, scrollable: _list);
     await tester.tap(link);
     await tester.pump();
-    expect(harness.inApp, [Uri.parse('https://example.com/docs/guia')]);
+    // A link of a conversation opens OUTSIDE, in the phone's own browser
+    // (the owner reversed the 1.4.0 in-app browser); the app's WebView is not
+    // pushed.
+    expect(launcher.launches, [
+      (
+        'https://example.com/docs/guia',
+        PreferredLaunchMode.externalApplication,
+      ),
+    ]);
+    expect(find.byType(InAppBrowserScreen), findsNothing);
 
     await tester.tap(
       find.byKey(const ValueKey('sa1215-chat-b:https://example.com/docs/guia')),
