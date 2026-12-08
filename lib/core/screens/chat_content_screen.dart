@@ -14,6 +14,7 @@ import '../services/agent_preview_extractor.dart';
 import '../services/agent_preview_target.dart';
 import '../services/app_error_log.dart';
 import '../services/chat_content_extractor.dart';
+import '../services/link_opening_prefs.dart';
 import '../theme/app_theme.dart';
 import '../widgets/artifacts/artifact_sections.dart';
 import '../widgets/artifacts/open_artifact.dart'
@@ -256,6 +257,23 @@ class _ChatContentScreenState extends State<ChatContentScreen> {
     }
   }
 
+  /// An `http`/`https` [uri] in the browser the setting picks: the phone's
+  /// (its logins) or the app's (the chat's context). False when neither took it.
+  Future<bool> _openLink(Uri uri) => LinkOpeningPrefs.openOutside
+      ? widget.launchExternal(uri)
+      : Future.value(_openInApp(uri));
+
+  /// The long press of a link row: the same address in the OTHER browser.
+  void _openLinkElsewhere(ChatContentItem item) {
+    final uri = Uri.tryParse(item.href);
+    if (uri == null) return;
+    if (LinkOpeningPrefs.openOutside) {
+      _openInApp(uri);
+    } else {
+      unawaited(widget.launchExternal(uri));
+    }
+  }
+
   /// An `http`/`https` [uri] in the in-app browser, coming back here.
   bool _openInApp(Uri uri) {
     if (!isBrowsableWebUri(uri)) return false;
@@ -292,11 +310,11 @@ class _ChatContentScreenState extends State<ChatContentScreen> {
     final strings = Strings.of(context);
     final notice = AppFeedback.of(context);
     if (item.kind == ChatContentKind.link) {
-      // Un enlace de la conversación se abre fuera, en el navegador de la
-      // persona, igual que el mismo enlace tocado en el transcript: es donde
-      // están sus logins (the owner revirtió el navegador interno de la 1.4.0).
+      // Which browser answers to the setting (Settings → Chat → «Abrir los
+      // enlaces fuera»), the same one the transcript uses; a long press on the
+      // row opens the other.
       final uri = Uri.tryParse(item.href);
-      final ok = uri != null && await widget.launchExternal(uri);
+      final ok = uri != null && await _openLink(uri);
       if (!ok && mounted) {
         notice.notify(FeedbackKind.error, strings.sa1215OpenFailed(item.label));
       }
@@ -471,6 +489,7 @@ class _ChatContentScreenState extends State<ChatContentScreen> {
           : null,
       onOpen: (item) => unawaited(_open(item)),
       onCopy: (item) => unawaited(_copy(item)),
+      onOpenElsewhere: _openLinkElsewhere,
       knownTitle: known == null ? null : (item) => known(item.value),
     );
     if (previews.isNotEmpty) {

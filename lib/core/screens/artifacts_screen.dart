@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../browser/open_web_link.dart';
 import '../design/hermes_design.dart';
 import '../feedback/feedback_policy.dart';
 import '../navigation/chat_route.dart';
@@ -15,6 +16,7 @@ import '../services/chat_content_extractor.dart';
 import '../services/connection_manager.dart';
 import '../services/generated_media_service.dart';
 import '../services/global_artifacts.dart';
+import '../services/link_opening_prefs.dart';
 import '../theme/app_theme.dart';
 import '../utils/session_title.dart';
 import '../widgets/artifacts/artifact_sections.dart';
@@ -195,21 +197,48 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
     );
   }
 
+  /// An `http`/`https` [uri] in the browser the setting picks. False when it
+  /// did not take it.
+  Future<bool> _openLink(Uri uri) async {
+    if (!LinkOpeningPrefs.openOutside) {
+      return openWebLinkInApp(
+        context,
+        uri,
+        backLabel: Strings.of(context).brwBackToArtifacts,
+      );
+    }
+    try {
+      return await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// The long press of a link row: the same address in the OTHER browser.
+  void _openLinkElsewhere(ChatContentItem item) {
+    final uri = Uri.tryParse(item.href);
+    if (uri == null) return;
+    if (LinkOpeningPrefs.openOutside) {
+      openWebLinkInApp(
+        context,
+        uri,
+        backLabel: Strings.of(context).brwBackToArtifacts,
+      );
+    } else {
+      unawaited(_openLink(uri));
+    }
+  }
+
   Future<void> _open(ChatContentItem item) async {
     if (_opening) return;
     final strings = Strings.of(context);
     final notice = AppFeedback.of(context);
     if (item.kind == ChatContentKind.link) {
-      // Fuera, en el navegador de la persona: sus logins y sesiones. El
-      // navegador de la app no las tiene (the owner revirtió la 1.4.0).
+      // The browser the setting picks (Settings → Chat → «Abrir los enlaces
+      // fuera»); a long press on the row opens the other one.
       final uri = Uri.tryParse(item.href);
       if (uri == null) return;
-      bool ok;
-      try {
-        ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      } catch (_) {
-        ok = false;
-      }
+      final ok = await _openLink(uri);
       if (!ok && mounted) {
         notice.notify(FeedbackKind.error, strings.sa1215OpenFailed(item.label));
       }
@@ -425,6 +454,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
                     : null,
                 onOpen: (item) => unawaited(_open(item)),
                 onCopy: (item) => unawaited(_copy(item)),
+                onOpenElsewhere: _openLinkElsewhere,
                 keyOf: (item) => byItem[item]?.key ?? item.label,
                 originOf: (item) => _originOf(strings, item),
               );

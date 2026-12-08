@@ -15,9 +15,11 @@ import 'package:markdown/markdown.dart' as md;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../browser/open_web_link.dart';
 import '../../design/tokens.dart';
 import '../../screens/image_viewer_screen.dart';
 import '../../services/chat_stream_trace.dart';
+import '../../services/link_opening_prefs.dart';
 import '../../services/media_dimensions.dart' show imageDimensionsFromHeader;
 import '../../theme/app_theme.dart';
 import '../../theme/theme_contrast.dart';
@@ -382,9 +384,11 @@ Future<void> openChatMarkdownLink(BuildContext context, String? href) async {
     return;
   }
   final uri = Uri.parse(href!);
-  // Fuera, en el navegador de la persona (`LaunchMode.externalApplication`):
-  // sus logins y sesiones. El navegador integrado no las tiene, y por eso el
-  // dueño revirtió la regla de la 1.4.0 que abría los links aquí dentro.
+  // Outside, in the person's own browser (`LaunchMode.externalApplication`):
+  // their logins and sessions, which the app's WebView does not have. The
+  // owner reversed the 1.4.0 rule that opened them in here, and kept the
+  // switch: Settings → Chat → «Abrir los enlaces fuera» off brings this back.
+  if (!LinkOpeningPrefs.openOutside && openWebLinkInApp(context, uri)) return;
   try {
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   } catch (e) {
