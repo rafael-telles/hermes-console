@@ -561,4 +561,50 @@ void main() {
     expect(browser.initialUrl, Uri.parse('https://example.com/docs/guia'));
     semantics.dispose();
   });
+
+  // The other direction of the gesture: with the setting off (the app's
+  // browser), the long press hands the address to the phone's browser.
+  testWidgets('con el ajuste apagado, el toque largo abre el del teléfono', (
+    tester,
+  ) async {
+    _phone(tester);
+    SharedPreferences.setMockInitialValues({LinkOpeningPrefs.key: false});
+    await LinkOpeningPrefs.load();
+    addTearDown(() => LinkOpeningPrefs.debugUse(null));
+    final previous = UrlLauncherPlatform.instance;
+    final launcher = FakeUrlLauncher();
+    UrlLauncherPlatform.instance = launcher;
+    addTearDown(() => UrlLauncherPlatform.instance = previous);
+    final semantics = tester.ensureSemantics();
+    final source = FakeGlobalArtifactsSource(
+      [fakeArtifactSession('b', at: 1000)],
+      {
+        'b': [
+          {
+            'role': 'assistant',
+            'content': 'Mira https://example.com/docs/guia',
+            'timestamp': 1000,
+          },
+        ],
+      },
+    );
+    final harness = _Harness(source);
+    await tester.pumpWidget(harness.app());
+    await _settle(tester);
+
+    final link = find.byKey(
+      const ValueKey('sa1215-item-b:https://example.com/docs/guia'),
+    );
+    await tester.scrollUntilVisible(link, 300, scrollable: _list);
+    await tester.longPress(link);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(launcher.launches, [
+      (
+        'https://example.com/docs/guia',
+        PreferredLaunchMode.externalApplication,
+      ),
+    ]);
+    semantics.dispose();
+  });
 }

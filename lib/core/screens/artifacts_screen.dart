@@ -199,14 +199,13 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
 
   /// An `http`/`https` [uri] in the browser the setting picks. False when it
   /// did not take it.
-  Future<bool> _openLink(Uri uri) async {
-    if (!LinkOpeningPrefs.openOutside) {
-      return openWebLinkInApp(
-        context,
-        uri,
-        backLabel: Strings.of(context).brwBackToArtifacts,
-      );
-    }
+  Future<bool> _openLink(Uri uri) => LinkOpeningPrefs.openOutside
+      ? _launchOutside(uri)
+      : Future.value(_openInApp(uri));
+
+  /// [uri] in the phone's browser (`LaunchMode.externalApplication`); false
+  /// when nothing on the phone took it.
+  Future<bool> _launchOutside(Uri uri) async {
     try {
       return await launchUrl(uri, mode: LaunchMode.externalApplication);
     } catch (_) {
@@ -214,18 +213,23 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
     }
   }
 
+  /// [uri] in the in-app browser, coming back to this list.
+  bool _openInApp(Uri uri) => openWebLinkInApp(
+    context,
+    uri,
+    backLabel: Strings.of(context).brwBackToArtifacts,
+  );
+
   /// The long press of a link row: the same address in the OTHER browser.
   void _openLinkElsewhere(ChatContentItem item) {
     final uri = Uri.tryParse(item.href);
     if (uri == null) return;
     if (LinkOpeningPrefs.openOutside) {
-      openWebLinkInApp(
-        context,
-        uri,
-        backLabel: Strings.of(context).brwBackToArtifacts,
-      );
+      _openInApp(uri);
     } else {
-      unawaited(_openLink(uri));
+      // Not _openLink: that one follows the setting, and this gesture is the
+      // one that goes against it.
+      unawaited(_launchOutside(uri));
     }
   }
 
